@@ -64,7 +64,6 @@
   .mlist span:first-child { border-color:var(--ok); color:var(--ok); }
   .btn-done { min-height:52px; border:0; border-radius:14px; background:var(--spx); color:#fff; font:800 16px "Be Vietnam Pro", sans-serif; cursor:pointer; }
   .btn-done:disabled { opacity:.45; }
-  .snd { border:1px dashed var(--line); background:transparent; color:var(--muted); border-radius:10px; font:600 12px "Be Vietnam Pro", sans-serif; padding:6px 10px; cursor:pointer; }
 </style>
 </head>
 <body>
@@ -94,7 +93,7 @@
   </div>
   </div>
   <div class="mbox" id="mbox" hidden>
-    <div class="mhead"><span>Đã quét <b id="cnt">0</b></span><button class="snd" id="btnSnd" hidden>Chạm để bật tiếng bíp</button></div>
+    <div class="mhead"><span>Đã quét <b id="cnt">0</b></span></div>
     <div class="mlist" id="mlist"></div>
     <button class="btn-done" id="btnDone" disabled>Xong</button>
   </div>
@@ -122,21 +121,39 @@
     return [F.QR_CODE, F.CODE_128, F.CODE_39, F.CODE_93, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.ITF, F.CODABAR, F.DATA_MATRIX, F.PDF_417];
   }
 
-  // Tiếng bíp khi quét được mã (iPhone cần chạm màn hình 1 lần mới phát được âm thanh)
-  var AC = null;
+  // Tiếng bíp mặc định khi quét được mã, không cần bấm nút.
+  // 2 đường phát: Web Audio (nhanh) và 1 file WAV ngắn tạo sẵn (dự phòng khi iPhone tạm khóa Web Audio, VD lúc camera đang chạy).
+  // iPhone chỉ cho phát âm thanh sau khi người dùng chạm màn hình: mọi lần chạm đều mở khóa lại cả 2 đường.
+  var AC = null, BEEP_EL = null;
   function audio() { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} return AC; }
-  function beep() {
-    var a = audio(); if (!a) return;
-    try {
-      if (a.state !== 'running') a.resume();
-      var o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
-      o.type = 'square'; o.frequency.value = 2200;
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-      o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + 0.1);
-    } catch (e) {}
+  function beepWavUrl() {
+    var rate = 22050, n = Math.floor(rate * 0.09), buf = new ArrayBuffer(44 + n), v = new DataView(buf), k;
+    function str(o, t) { for (k = 0; k < t.length; k++) v.setUint8(o + k, t.charCodeAt(k)); }
+    str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); str(36, 'data'); v.setUint32(40, n, true);
+    for (k = 0; k < n; k++) { var env = Math.min(1, k / 100, (n - k) / 300); v.setUint8(44 + k, 128 + Math.round((Math.floor(k * 2200 * 2 / rate) % 2 ? 1 : -1) * 70 * env)); }
+    try { return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })); } catch (e) { return ''; }
   }
-  function unlockSound() { var a = audio(); if (a && a.state !== 'running') a.resume().then(function() { $('btnSnd').hidden = true; }).catch(function() {}); else $('btnSnd').hidden = true; }
-  ['touchstart', 'pointerdown'].forEach(function(ev) { document.addEventListener(ev, unlockSound, { passive: true }); });
+  function beepEl() { if (!BEEP_EL) { var u = beepWavUrl(); if (u) { BEEP_EL = new Audio(u); BEEP_EL.preload = 'auto'; } } return BEEP_EL; }
+  function beep() {
+    var a = audio(), played = false;
+    try {
+      if (a && a.state !== 'running') a.resume().catch(function() {});
+      if (a && a.state === 'running') {
+        var o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
+        o.type = 'square'; o.frequency.value = 2200;
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+        o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + 0.1); played = true;
+      }
+    } catch (e) {}
+    if (!played) { var el = beepEl(); if (el) { try { el.currentTime = 0; var p = el.play(); if (p && p.catch) p.catch(function() {}); } catch (e) {} } }
+  }
+  function unlockSound() {
+    var a = audio(); if (a && a.state !== 'running') { try { a.resume().catch(function() {}); } catch (e) {} }
+    var el = beepEl(); // phát 1 lần ở mức im lặng ngay trong lúc chạm để iPhone cho phép phát lại sau này
+    if (el && !unlockSound.done) { try { el.muted = true; var p = el.play(); var back = function() { el.pause(); el.currentTime = 0; el.muted = false; unlockSound.done = true; }; if (p && p.then) p.then(back).catch(function() { el.muted = false; }); else back(); } catch (e) { el.muted = false; } }
+  }
+  ['touchstart', 'pointerdown', 'click'].forEach(function(ev) { document.addEventListener(ev, unlockSound, { passive: true, capture: true }); });
 
   // Gửi mã về app qua cửa sổ đã mở trang này, app trả lời "đã nhận" thì đóng tab ngay (không phải mở lại địa chỉ app).
   // Không có trả lời trong ~1 giây thì gửi qua máy chủ như cũ.
@@ -200,8 +217,6 @@
   if (MULTI) {
     document.body.classList.add('multi'); $('mbox').hidden = false;
     $('btnDone').onclick = finishMulti;
-    $('btnSnd').onclick = unlockSound;
-    setTimeout(function() { var a = audio(); if (a && a.state !== 'running') $('btnSnd').hidden = false; }, 600);
   }
 
   function onCode(text) {
@@ -322,8 +337,13 @@
     try { qr.applyVideoConstraints({ advanced: [{ zoom: zoomCur }] }); } catch (e) {}
     $('btnZoom').textContent = zoomCur + 'x';
   };
-  // Đóng khi đã quét được mã: vẫn gửi danh sách về, không bỏ mã nào
-  $('btnClose').onclick = function() { if (MULTI && codes.length) { finishMulti(); return; } stop().then(function() { window.close(); }); };
+  // X = Hủy: bỏ các mã vừa quét, không gửi về Tool (hỏi lại trước khi bỏ). Muốn gửi thì bấm "Gửi n mã".
+  // Máy tính (cửa sổ bật lên) đã gửi từng mã ngay khi quét nên X chỉ đóng cửa sổ.
+  $('btnClose').onclick = function() {
+    var popup = false; try { popup = !!(window.opener && !window.opener.closed); } catch (e) {}
+    if (MULTI && codes.length && !popup && !window.confirm('Bỏ ' + codes.length + ' mã đã quét?')) return;
+    stop().then(function() { window.close(); });
+  };
   $('btnTorch').onclick = function() {
     try {
       var t = qr.getRunningTrackCameraCapabilities().torchFeature();
