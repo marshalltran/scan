@@ -287,7 +287,7 @@
         },
         videoConstraints: cameraId ? { deviceId: { exact: cameraId }, aspectRatio: { ideal: stageAR() } }
           : (lite ? { facingMode: 'environment', aspectRatio: { ideal: stageAR() } }
-                  : { facingMode: 'environment', aspectRatio: { ideal: stageAR() }, width: { ideal: 1280 }, height: { ideal: 720 }, advanced: [{ focusMode: 'continuous' }] }) },
+                  : { facingMode: 'environment', aspectRatio: { ideal: stageAR() }, width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] }) },
       onCode, function() {}
     ).then(function() {
       showVideo();
@@ -362,9 +362,12 @@
 
   $('btnZoom').onclick = function() {
     var steps = [1, 2, 3].filter(function(v) { return v >= zoomMin && v <= zoomMax; });
-    var i = steps.indexOf(zoomCur); zoomCur = steps[(i + 1) % steps.length] || 1;
-    try { qr.applyVideoConstraints({ advanced: [{ zoom: zoomCur }] }); } catch (e) {}
-    $('btnZoom').textContent = zoomCur + 'x';
+    var i = steps.indexOf(zoomCur), next = steps[(i + 1) % steps.length] || 1;
+    if (!qr) return;
+    // Chỉ cập nhật số zoom trên nút khi camera áp dụng thành công
+    Promise.resolve().then(function() { return qr.applyVideoConstraints({ advanced: [{ zoom: next }] }); })
+      .then(function() { zoomCur = next; $('btnZoom').textContent = next + 'x'; })
+      .catch(function() { msg('Camera không đổi được mức zoom ' + next + 'x', 'bad'); });
   };
   // X = Hủy: bỏ các mã vừa quét, không gửi về Tool (hỏi lại trước khi bỏ). Muốn gửi thì bấm "Gửi n mã".
   // Máy tính (cửa sổ bật lên) đã gửi từng mã ngay khi quét nên X chỉ đóng cửa sổ.
