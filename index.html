@@ -43,7 +43,7 @@
   .bar .icon { width:42px; height:42px; }
   #qr-shaded-region { display:none !important; }
 
-  .frame { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); border-radius:14px; box-shadow:0 0 0 100vmax rgba(0,0,0,.19), inset 0 0 0 1px rgba(255,255,255,.25); pointer-events:none; width:90%; height:65%; height:min(75cqh, 82cqw); }
+  .frame { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); border-radius:14px; box-shadow:0 0 0 100vmax rgba(0,0,0,.19), inset 0 0 0 1px rgba(255,255,255,.25); pointer-events:none; width:92%; height:45%; height:min(75cqh, 62cqw); }
   .c { position:absolute; width:26px; height:26px; border:4px solid var(--spx); transition:border-color .2s; }
   .tl { left:-2px; top:-2px; border-right:0; border-bottom:0; border-radius:14px 0 0 0; }
   .tr { right:-2px; top:-2px; border-left:0; border-bottom:0; border-radius:0 14px 0 0; }
@@ -272,7 +272,7 @@
       cameraId || { facingMode: 'environment' },
       { fps: lite ? 10 : 20, disableFlip: true,
         qrbox: function(w, h) {
-          var bw = Math.floor(w * 0.90), bh = Math.floor(Math.min(h * 0.75, w * 0.82)); // khung cao hơn cho mã QR vuông
+          var bw = Math.floor(w * 0.92), bh = Math.floor(Math.min(h * 0.75, w * 0.62)); // vùng nhận diện như bản gốc: nhỏ hơn thì giải mã nhanh hơn
           var f = $('frame'); f.style.width = bw + 'px'; f.style.height = bh + 'px'; f.style.setProperty('--fh', bh + 'px');
           return { width: bw, height: bh };
         },
@@ -292,7 +292,7 @@
         var track = qr.getRunningTrackCapabilities ? qr.getRunningTrackCapabilities() : null;
         if (track && track.focusMode && track.focusMode.indexOf('continuous') >= 0) qr.applyVideoConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function() {});
         if (track && track.zoom && track.zoom.max > 1.2) {
-          zoomMax = Math.min(track.zoom.max, 2); // từ 3x iPhone đổi sang ống tele, để gần không lấy nét được zoomMin = track.zoom.min || 1;
+          zoomMax = Math.min(track.zoom.max, 3); zoomMin = track.zoom.min || 1; // 3x trên iPhone dùng ống tele: cầm xa hơn một chút mới lấy nét được
           show('btnZoom', true);
         }
       } catch (e) {}
@@ -352,7 +352,7 @@
   }
 
   $('btnZoom').onclick = function() {
-    var steps = [1, 2].filter(function(v) { return v >= zoomMin && v <= zoomMax; });
+    var steps = [1, 2, 3].filter(function(v) { return v >= zoomMin && v <= zoomMax; });
     var i = steps.indexOf(zoomCur); zoomCur = steps[(i + 1) % steps.length] || 1;
     try { qr.applyVideoConstraints({ advanced: [{ zoom: zoomCur }] }); } catch (e) {}
     $('btnZoom').textContent = zoomCur + 'x';
