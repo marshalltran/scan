@@ -43,7 +43,7 @@
   .bar .icon { width:42px; height:42px; }
   #qr-shaded-region { display:none !important; }
 
-  .frame { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); border-radius:14px; box-shadow:0 0 0 100vmax rgba(0,0,0,.19), inset 0 0 0 1px rgba(255,255,255,.25); pointer-events:none; width:92%; height:45%; height:min(75cqh, 62cqw); }
+  .frame { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); border-radius:14px; box-shadow:inset 0 0 0 1px rgba(255,255,255,.25); pointer-events:none; width:92%; height:45%; height:min(75cqh, 62cqw); }
   .c { position:absolute; width:26px; height:26px; border:4px solid var(--spx); transition:border-color .2s; }
   .tl { left:-2px; top:-2px; border-right:0; border-bottom:0; border-radius:14px 0 0 0; }
   .tr { right:-2px; top:-2px; border-left:0; border-bottom:0; border-radius:0 14px 0 0; }
@@ -131,7 +131,8 @@
 
   function formats() {
     var F = Html5QrcodeSupportedFormats;
-    return [F.QR_CODE, F.CODE_128, F.CODE_39, F.CODE_93, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.ITF, F.CODABAR, F.DATA_MATRIX, F.PDF_417];
+    // Ít loại mã hơn -> mỗi khung hình giải mã nhanh hơn (iPhone không có bộ đọc mã sẵn, phải giải mã bằng thư viện)
+    return [F.QR_CODE, F.CODE_128, F.CODE_39];
   }
 
   // Tiếng bíp mặc định khi quét được mã, không cần bấm nút.
@@ -278,7 +279,7 @@
         },
         videoConstraints: cameraId ? { deviceId: { exact: cameraId }, aspectRatio: { ideal: stageAR() } }
           : (lite ? { facingMode: 'environment', aspectRatio: { ideal: stageAR() } }
-                  : { facingMode: 'environment', aspectRatio: { ideal: stageAR() }, width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] }) },
+                  : { facingMode: 'environment', aspectRatio: { ideal: stageAR() }, width: { ideal: 1280 }, height: { ideal: 720 }, advanced: [{ focusMode: 'continuous' }] }) },
       onCode, function() {}
     ).then(function() {
       showVideo();
