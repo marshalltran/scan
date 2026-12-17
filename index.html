@@ -27,9 +27,14 @@
   .icon svg { width:22px; height:22px; }
   .icon.on { background:var(--spx); border-color:var(--spx); }
 
-  .stage { position:relative; border-radius:20px; overflow:hidden; background:#000; border:1px solid var(--line); isolation:isolate; contain:paint; }
+  .stage { position:relative; border-radius:20px; overflow:hidden; background:#000; border:1px solid var(--line); isolation:isolate; contain:paint; container-type:size; }
   #reader { width:100%; height:100%; border:0 !important; }
-  #reader video { display:block; width:100% !important; height:100% !important; object-fit:cover; }
+  #reader video { display:block; width:100% !important; height:100% !important; object-fit:cover; opacity:0; transition:opacity .15s; }
+  .stage.live #reader video { opacity:1; }
+  /* Vòng chờ giữa khung trong lúc mở / đổi camera; ẩn khi đã có hình hoặc khi lỗi */
+  .spin { position:absolute; left:50%; top:50%; width:34px; height:34px; margin:-17px 0 0 -17px; border-radius:50%; border:3px solid rgba(255,255,255,.18); border-top-color:var(--spx); animation:spin .8s linear infinite; pointer-events:none; }
+  .stage.live .spin, .stage.err .spin { display:none; }
+  @keyframes spin { to { transform:rotate(360deg); } }
   .stage { height:calc(100vh - 160px); height:calc(100dvh - 160px); min-height:150px; }
   .bar { display:flex; align-items:center; gap:8px; min-height:64px; }
   /* ô thông báo cao cố định: đổi nội dung không làm khung camera xê dịch */
@@ -38,7 +43,7 @@
   .bar .icon { width:42px; height:42px; }
   #qr-shaded-region { display:none !important; }
 
-  .frame { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); border-radius:14px; box-shadow:0 0 0 100vmax rgba(0,0,0,.19), inset 0 0 0 1px rgba(255,255,255,.25); pointer-events:none; width:90%; height:65%; }
+  .frame { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); border-radius:14px; box-shadow:0 0 0 100vmax rgba(0,0,0,.19), inset 0 0 0 1px rgba(255,255,255,.25); pointer-events:none; width:90%; height:65%; height:min(75cqh, 82cqw); }
   .c { position:absolute; width:26px; height:26px; border:4px solid var(--spx); transition:border-color .2s; }
   .tl { left:-2px; top:-2px; border-right:0; border-bottom:0; border-radius:14px 0 0 0; }
   .tr { right:-2px; top:-2px; border-left:0; border-bottom:0; border-radius:0 14px 0 0; }
@@ -57,7 +62,7 @@
   #result:empty { display:none; }
   .tools { display:flex; justify-content:center; gap:12px; flex-wrap:wrap; }
   .pill { min-height:46px; padding:0 22px; border-radius:23px; border:1px solid var(--line); background:var(--panel); color:var(--text); font:700 14px "Be Vietnam Pro", sans-serif; cursor:pointer; }
-  @media (prefers-reduced-motion: reduce) { .check svg { animation:none; } }
+  @media (prefers-reduced-motion: reduce) { .check svg, .spin { animation:none; } }
   /* Quét liên tục */
   .multi .stage { height:calc(100vh - 310px); height:calc(100dvh - 310px); }
   .mbox { display:flex; flex-direction:column; gap:8px; }
@@ -84,6 +89,7 @@
 
   <div class="stage">
     <div id="reader"></div>
+    <div class="spin" aria-hidden="true"></div>
     <div class="frame" id="frame">
       <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
       <div class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
@@ -93,9 +99,9 @@
   <div class="bar">
     <div class="status" id="msg" role="status" aria-live="polite">Đang mở camera...</div>
     <div class="tools">
-    <button class="icon" id="btnZoom" hidden aria-label="Phóng to" style="font:800 14px 'Be Vietnam Pro',sans-serif">1x</button>
-    <button class="icon" id="btnTorch" hidden aria-label="Bật đèn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L5 14h5l-1 8 8-12h-5z"/></svg></button>
-    <button class="icon" id="btnFlip" hidden aria-label="Đổi camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h13l-3-3M21 17H8l3 3"/></svg></button>
+    <button class="icon" id="btnZoom" aria-label="Phóng to" style="visibility:hidden; font:800 14px 'Be Vietnam Pro',sans-serif">1x</button>
+    <button class="icon" id="btnTorch" style="visibility:hidden" aria-label="Bật đèn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L5 14h5l-1 8 8-12h-5z"/></svg></button>
+    <button class="icon" id="btnFlip" style="visibility:hidden" aria-label="Đổi camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h13l-3-3M21 17H8l3 3"/></svg></button>
   </div>
   </div>
   <div class="mbox" id="mbox" hidden>
@@ -119,6 +125,7 @@
   var MULTI = params.get('m') === '1', seen = {}, codes = [], lastDup = { c: '', t: 0 };
   var qr = null, done = false, torchOn = false, cams = [], camIdx = -1;
   var $ = function(id) { return document.getElementById(id); };
+  function show(id, on) { $(id).style.visibility = on ? 'visible' : 'hidden'; } // ẩn nhưng vẫn giữ chỗ
   function msg(t, cls) { var m = $('msg'); m.textContent = t; m.className = 'status' + (cls ? ' ' + cls : ''); }
   $('title').textContent = TITLES[params.get('t')] || 'Quét mã';
 
@@ -239,7 +246,13 @@
     sendBack([code]);
   }
 
+  function showVideo() {
+    var v = document.querySelector('#reader video'), st = document.querySelector('.stage');
+    var on = function() { requestAnimationFrame(function() { st.classList.add('live'); }); };
+    if (!v || v.readyState >= 2) on(); else { v.addEventListener('loadeddata', on, { once: true }); setTimeout(on, 1500); }
+  }
   function stop() {
+    document.querySelector('.stage').classList.remove('live');
     if (!qr) return Promise.resolve();
     var q = qr; qr = null;
     return q.stop().catch(function() {}).then(function() { try { q.clear(); } catch (e) {} });
@@ -253,7 +266,7 @@
     return (w > 0 && h > 0) ? Math.round(w / h * 1000) / 1000 : 0.75;
   }
   function startWith(cameraId, lite) {
-    zoomCur = 1; $('btnZoom').hidden = true; $('btnZoom').textContent = '1x';
+    zoomCur = 1; show('btnZoom', false); $('btnZoom').textContent = '1x';
     qr = new Html5Qrcode('reader', { verbose: false, useBarCodeDetectorIfSupported: true, formatsToSupport: formats() });
     return qr.start(
       cameraId || { facingMode: 'environment' },
@@ -268,18 +281,19 @@
                   : { facingMode: 'environment', aspectRatio: { ideal: stageAR() }, width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] }) },
       onCode, function() {}
     ).then(function() {
+      showVideo();
       msg(MULTI ? 'Đưa từng Barcode / QR vào khung' : 'Đưa Barcode hoặc QR vào khung');
       ensureBack();
       try {
         var caps = qr.getRunningTrackCameraCapabilities();
-        if (caps && caps.torchFeature && caps.torchFeature().isSupported()) $('btnTorch').hidden = false;
+        if (caps && caps.torchFeature && caps.torchFeature().isSupported()) show('btnTorch', true);
       } catch (e) {}
       try {
         var track = qr.getRunningTrackCapabilities ? qr.getRunningTrackCapabilities() : null;
         if (track && track.focusMode && track.focusMode.indexOf('continuous') >= 0) qr.applyVideoConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function() {});
         if (track && track.zoom && track.zoom.max > 1.2) {
-          zoomMax = Math.min(track.zoom.max, 4); zoomMin = track.zoom.min || 1;
-          $('btnZoom').hidden = false;
+          zoomMax = Math.min(track.zoom.max, 2); // từ 3x iPhone đổi sang ống tele, để gần không lấy nét được zoomMin = track.zoom.min || 1;
+          show('btnZoom', true);
         }
       } catch (e) {}
     });
@@ -331,14 +345,14 @@
     startWith(null, false)
       .catch(function() { return stop().then(function() { return startWith(null, true); }); })
       .catch(function() { return stop().then(tryEachCamera); })
-      .catch(function(err) { msg(explain(err), 'bad'); $('frame').style.display = 'none'; });
+      .catch(function(err) { msg(explain(err), 'bad'); $('frame').style.display = 'none'; document.querySelector('.stage').classList.add('err'); });
     Html5Qrcode.getCameras().then(function(list) {
-      if (list && list.length > 1) { cams = orderCams(list); camIdx = 0; $('btnFlip').hidden = false; }
+      if (list && list.length > 1) { cams = orderCams(list); camIdx = 0; show('btnFlip', true); }
     }).catch(function() {});
   }
 
   $('btnZoom').onclick = function() {
-    var steps = [1, 2, 3, 4].filter(function(v) { return v >= zoomMin && v <= zoomMax; });
+    var steps = [1, 2].filter(function(v) { return v >= zoomMin && v <= zoomMax; });
     var i = steps.indexOf(zoomCur); zoomCur = steps[(i + 1) % steps.length] || 1;
     try { qr.applyVideoConstraints({ advanced: [{ zoom: zoomCur }] }); } catch (e) {}
     $('btnZoom').textContent = zoomCur + 'x';
@@ -374,7 +388,7 @@
     if (!cams.length || tries >= cams.length) { msg('Không có camera nào khác dùng được.', 'bad'); return Promise.resolve(); }
     do { camIdx = (camIdx + 1) % cams.length; } while (blackCams[cams[camIdx].id] && ++tries < cams.length);
     var id = cams[camIdx].id;
-    torchOn = false; $('btnTorch').classList.remove('on'); $('btnTorch').hidden = true;
+    torchOn = false; $('btnTorch').classList.remove('on'); show('btnTorch', false);
     return stop().then(function() { return startWith(id, true); }).then(function() {
       return new Promise(function(res) { setTimeout(res, 1100); });
     }).then(function() {
