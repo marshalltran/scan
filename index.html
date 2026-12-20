@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#1b1918">
-<title>Quét mã</title>
+<title>Quét mã – V6</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -131,7 +131,7 @@
 
   // Quét thẻ OPS: chỉ đọc mã vạch (Code 128 / Code 39).
   //   stationEmp = PIC quét thẻ ở Trạm · gv = người giao quét thẻ xác nhận · otTo / ot = chuyển đứng tên
-  // Quét tài sản (các màn còn lại): chỉ đọc QR (tem QLTS), không đọc nhầm mã vạch khác trên tài sản.
+  // Quét tài sản: chỉ đọc QR (tem QLTS); thẻ OPS vẫn chỉ đọc Code 128 / Code 39.
   var CARD_SCAN = { stationEmp: 1, gv: 1, otTo: 1, ot: 1 };
   var IS_CARD = !!CARD_SCAN[params.get('t')];
   function formats() {
@@ -265,21 +265,56 @@
   }
 
   var zoomMax = 1, zoomMin = 1, zoomCur = 1;
+
+  // V6: mặc định để thư viện tự dùng Native BarcodeDetector nếu trình duyệt hỗ trợ.
+  // Có thể A/B test bộ giải mã JS bằng cách thêm ?decoder=js vào URL.
+  var USE_NATIVE_DECODER = params.get('decoder') !== 'js';
+
+  function stageAR() {
+    var st = document.querySelector('.stage');
+    var w = st ? st.clientWidth : 0, h = st ? st.clientHeight : 0;
+    return (w > 0 && h > 0) ? Math.round(w / h * 1000) / 1000 : 0.75;
+  }
+
+  function cameraVideoConstraints(cameraId, lite) {
+    var ar = stageAR();
+    var portrait = ar < 1;
+    var c = { aspectRatio: { ideal: ar } };
+    if (cameraId) c.deviceId = { exact: cameraId };
+    else c.facingMode = { ideal: 'environment' };
+    // Yêu cầu độ phân giải theo hướng khung điện thoại; đây là ideal, không ép cứng.
+    if (!lite) {
+      c.width = { ideal: portrait ? 1080 : 1920 };
+      c.height = { ideal: portrait ? 1920 : 1080 };
+    }
+    return c;
+  }
+
   function startWith(cameraId, lite) {
     zoomCur = 1; show('btnZoom', false); $('btnZoom').textContent = '1x';
-    qr = new Html5Qrcode('reader', { verbose: false, useBarCodeDetectorIfSupported: true, formatsToSupport: formats() });
+    qr = new Html5Qrcode('reader', {
+      verbose: false,
+      useBarCodeDetectorIfSupported: USE_NATIVE_DECODER,
+      formatsToSupport: formats()
+    });
     return qr.start(
       cameraId || { facingMode: 'environment' },
       { fps: lite ? 10 : 20, disableFlip: true,
-        qrbox: function(w, h) { // nhận diện toàn bộ khung hình như camera của máy
-          var f = $('frame'); f.style.width = w + 'px'; f.style.height = h + 'px'; f.style.setProperty('--fh', h + 'px');
-          return { width: w, height: h };
+        // QR vuông: chỉ giải mã vùng vuông trung tâm, giảm nền thừa và giữ khung ngắm khớp vùng xử lý.
+        qrbox: function(w, h) {
+          var side = Math.floor(Math.min(w * 0.86, h * 0.72));
+          side = Math.max(120, side);
+          var f = $('frame');
+          f.style.width = side + 'px';
+          f.style.height = side + 'px';
+          f.style.setProperty('--fh', side + 'px');
+          return { width: side, height: side };
         },
-        videoConstraints: cameraId ? { deviceId: { exact: cameraId } } : { facingMode: 'environment' } },
+        videoConstraints: cameraVideoConstraints(cameraId, lite) },
       onCode, function() {}
     ).then(function() {
       showVideo();
-      msg(IS_CARD ? 'Đưa mã vạch trên thẻ vào khung' : (MULTI ? 'Đưa từng mã QR vào khung' : 'Đưa mã QR vào khung'));
+      msg(IS_CARD ? 'Đưa mã vạch trên thẻ vào khung' : (MULTI ? 'Đưa từng mã QR vào khung giữa' : 'Đưa mã QR vào khung giữa'));
       ensureBack();
       try {
         var caps = qr.getRunningTrackCameraCapabilities();
@@ -293,6 +328,12 @@
           show('btnZoom', true);
         }
       } catch (e) {}
+    });
+  }
+
+  function startPreferred(cameraId) {
+    return startWith(cameraId, false).catch(function() {
+      return stop().then(function() { return startWith(cameraId, true); });
     });
   }
 
@@ -320,7 +361,7 @@
         ensureBack.done = true;
         Html5Qrcode.getCameras().then(function(list) {
           var ord = orderCams(list);
-          if (ord.length > 1 && !isFront(ord[0])) { cams = ord; camIdx = 0; stop().then(function() { return startWith(cams[0].id, true); }).catch(function(e) { msg(explain(e), 'bad'); }); }
+          if (ord.length > 1 && !isFront(ord[0])) { cams = ord; camIdx = 0; stop().then(function() { return startPreferred(cams[0].id); }).catch(function(e) { msg(explain(e), 'bad'); }); }
         }).catch(function() {});
       }
     } catch (e) {}
@@ -334,7 +375,7 @@
         cams = orderCams(list);
         var p = Promise.reject(new Error('NotFound'));
         cams.forEach(function(c, i) {
-          p = p.catch(function() { return stop().then(function() { camIdx = i; return startWith(c.id, true); }); });
+          p = p.catch(function() { return stop().then(function() { camIdx = i; return startPreferred(c.id); }); });
         });
         return p;
       });
@@ -389,7 +430,7 @@
     do { camIdx = (camIdx + 1) % cams.length; } while (blackCams[cams[camIdx].id] && ++tries < cams.length);
     var id = cams[camIdx].id;
     torchOn = false; $('btnTorch').classList.remove('on'); show('btnTorch', false);
-    return stop().then(function() { return startWith(id, true); }).then(function() {
+    return stop().then(function() { return startPreferred(id); }).then(function() {
       return new Promise(function(res) { setTimeout(res, 1100); });
     }).then(function() {
       if (qr && frameIsBlack()) { blackCams[id] = true; return flipTo(tries + 1); }
