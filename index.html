@@ -237,18 +237,11 @@
     $('btnDone').onclick = finishMulti;
   }
 
-  // Chống đọc sai: bỏ kết quả có ký tự lạ (VD "TB>T5?01" do đọc nhầm một phần mã);
-  // Code 39 không có số kiểm tra nên phải đọc ra cùng một mã 2 lần liên tiếp mới nhận (QR, Code 128 có kiểm tra sẵn).
-  var c39 = { c: '', t: 0 };
-  function fmtOf(res) { try { return String(res.result.format.formatName || ''); } catch (e) { return ''; } }
-  function onCode(text, res) {
+  // Nhận ngay mã đầu tiên đọc được, không lọc thêm
+  function onCode(text) {
     if (done) return;
     var code = String(text || '').trim().toUpperCase();
-    if (!code || !/^[A-Z0-9][A-Z0-9 ._\/-]*$/.test(code)) return;
-    if (/CODE_39/.test(fmtOf(res))) {
-      var now = Date.now();
-      if (c39.c !== code || now - c39.t > 1500) { c39 = { c: code, t: now }; return; }
-    }
+    if (!code) return;
     if (MULTI) { onMulti(code); return; }
     done = true;
     beep();
@@ -272,26 +265,17 @@
   }
 
   var zoomMax = 1, zoomMin = 1, zoomCur = 1;
-  // Xin camera đúng tỉ lệ khung hiển thị -> hình lấp đầy khung, không còn viền đen hai bên
-  function stageAR() {
-    var st = document.querySelector('.stage');
-    var w = st ? st.clientWidth : 0, h = st ? st.clientHeight : 0;
-    return (w > 0 && h > 0) ? Math.round(w / h * 1000) / 1000 : 0.75;
-  }
   function startWith(cameraId, lite) {
     zoomCur = 1; show('btnZoom', false); $('btnZoom').textContent = '1x';
     qr = new Html5Qrcode('reader', { verbose: false, useBarCodeDetectorIfSupported: true, formatsToSupport: formats() });
     return qr.start(
       cameraId || { facingMode: 'environment' },
       { fps: lite ? 10 : 20, disableFlip: true,
-        qrbox: function(w, h) {
-          var bw = Math.floor(w * 0.92), bh = Math.floor(Math.min(h * 0.75, w * 0.62)); // vùng nhận diện như bản gốc: nhỏ hơn thì giải mã nhanh hơn
-          var f = $('frame'); f.style.width = bw + 'px'; f.style.height = bh + 'px'; f.style.setProperty('--fh', bh + 'px');
-          return { width: bw, height: bh };
+        qrbox: function(w, h) { // nhận diện toàn bộ khung hình như camera của máy
+          var f = $('frame'); f.style.width = w + 'px'; f.style.height = h + 'px'; f.style.setProperty('--fh', h + 'px');
+          return { width: w, height: h };
         },
-        videoConstraints: cameraId ? { deviceId: { exact: cameraId }, aspectRatio: { ideal: stageAR() } }
-          : (lite ? { facingMode: 'environment', aspectRatio: { ideal: stageAR() } }
-                  : { facingMode: 'environment', aspectRatio: { ideal: stageAR() }, width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] }) },
+        videoConstraints: cameraId ? { deviceId: { exact: cameraId } } : { facingMode: 'environment' } },
       onCode, function() {}
     ).then(function() {
       showVideo();
