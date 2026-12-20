@@ -129,10 +129,14 @@
   function msg(t, cls) { var m = $('msg'); m.textContent = t; m.className = 'status' + (cls ? ' ' + cls : ''); }
   $('title').textContent = TITLES[params.get('t')] || 'Quét mã';
 
+  // Quét thẻ OPS: thẻ in mã vạch nên giữ Code 128 / Code 39, kèm QR.
+  //   stationEmp = PIC quét thẻ ở Trạm · gv = người giao quét thẻ xác nhận · otTo / ot = chuyển đứng tên
+  // Quét tài sản (các màn còn lại): tem QLTS đều là QR -> chỉ dò QR, giải mã nhanh hơn nhiều (nhất là iPhone).
+  var CARD_SCAN = { stationEmp: 1, gv: 1, otTo: 1, ot: 1 };
+  var IS_CARD = !!CARD_SCAN[params.get('t')];
   function formats() {
     var F = Html5QrcodeSupportedFormats;
-    // Ít loại mã hơn -> mỗi khung hình giải mã nhanh hơn (iPhone không có bộ đọc mã sẵn, phải giải mã bằng thư viện)
-    return [F.QR_CODE, F.CODE_128, F.CODE_39];
+    return IS_CARD ? [F.QR_CODE, F.CODE_128, F.CODE_39] : [F.QR_CODE];
   }
 
   // Tiếng bíp mặc định khi quét được mã, không cần bấm nút.
@@ -291,7 +295,7 @@
       onCode, function() {}
     ).then(function() {
       showVideo();
-      msg(MULTI ? 'Đưa từng Barcode / QR vào khung' : 'Đưa Barcode hoặc QR vào khung');
+      msg(IS_CARD ? 'Đưa mã trên thẻ vào khung' : (MULTI ? 'Đưa từng mã QR vào khung' : 'Đưa mã QR vào khung'));
       ensureBack();
       try {
         var caps = qr.getRunningTrackCameraCapabilities();
