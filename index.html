@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#1b1918">
-<title>Quét mã – V6</title>
+<title>Quét mã – V9</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -28,8 +28,10 @@
   .icon.on { background:var(--spx); border-color:var(--spx); }
 
   .stage { position:relative; border-radius:20px; overflow:hidden; background:#000; border:1px solid var(--line); isolation:isolate; contain:paint; container-type:size; }
-  #reader { width:100%; height:100%; border:0 !important; }
-  #reader video { display:block; width:100% !important; height:100% !important; object-fit:cover; opacity:0; transition:opacity .15s; }
+  /* Video giữ đúng tỉ lệ (không object-fit:cover): thư viện cắt vùng quét theo tỉ lệ video / khung hiển thị từng chiều,
+     hình bị co giãn không đều thì vùng giải mã bị méo và lệch khỏi khung ngắm -> không đọc được mã. Video căn giữa khung, thừa thì cắt. */
+  #reader { position:absolute; left:0; right:0; top:50%; transform:translateY(-50%); width:100%; border:0 !important; }
+  #reader video { display:block; width:100% !important; height:auto !important; opacity:0; transition:opacity .15s; }
   .stage.live #reader video { opacity:1; }
   /* Vòng chờ giữa khung trong lúc mở / đổi camera; ẩn khi đã có hình hoặc khi lỗi */
   .spin { position:absolute; left:50%; top:50%; width:34px; height:34px; margin:-17px 0 0 -17px; border-radius:50%; border:3px solid rgba(255,255,255,.18); border-top-color:var(--spx); animation:spin .8s linear infinite; pointer-events:none; }
@@ -266,9 +268,31 @@
 
   var zoomMax = 1, zoomMin = 1, zoomCur = 1;
 
-  // V6: mặc định để thư viện tự dùng Native BarcodeDetector nếu trình duyệt hỗ trợ.
-  // Có thể A/B test bộ giải mã JS bằng cách thêm ?decoder=js vào URL.
+  // Bộ đọc mã: Android (Chrome) có BarcodeDetector sẵn của máy -> dùng luôn.
+  // iPhone / máy không có: nạp ZXing-C++ (WebAssembly, nhanh hơn bộ đọc JS của thư viện ~3 lần) làm BarcodeDetector thay thế.
+  // Nạp lỗi hoặc thêm ?decoder=js vào URL -> dùng bộ đọc JS của thư viện như cũ.
   var USE_NATIVE_DECODER = params.get('decoder') !== 'js';
+  var BD_LIBS = [
+    'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.6/dist/iife/ponyfill.js',
+    'https://unpkg.com/barcode-detector@3.2.6/dist/iife/ponyfill.js'
+  ];
+  function loadScript(src) {
+    return new Promise(function(res, rej) { var s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+  }
+  // Chạy thử 1 lần trên ảnh trống để tải WASM trước khi mở camera; quá 8 giây hoặc lỗi thì bỏ qua (dùng bộ đọc JS)
+  function ensureDetector() {
+    if (!USE_NATIVE_DECODER || 'BarcodeDetector' in window) return Promise.resolve();
+    msg('Đang tải bộ đọc mã...');
+    var tryLib = function(i) { return i >= BD_LIBS.length ? Promise.reject() : loadScript(BD_LIBS[i]).catch(function() { return tryLib(i + 1); }); };
+    var work = tryLib(0).then(function() {
+      var BD = window.BarcodeDetectionAPI && window.BarcodeDetectionAPI.BarcodeDetector;
+      if (!BD) throw new Error('no BD');
+      var c = document.createElement('canvas'); c.width = c.height = 8;
+      return new BD({ formats: ['qr_code'] }).detect(c).then(function() { window.BarcodeDetector = BD; });
+    });
+    var timeout = new Promise(function(res) { setTimeout(res, 8000); });
+    return Promise.race([work, timeout]).catch(function() {});
+  }
 
   function stageAR() {
     var st = document.querySelector('.stage');
@@ -300,15 +324,16 @@
     return qr.start(
       cameraId || { facingMode: 'environment' },
       { fps: lite ? 10 : 20, disableFlip: true,
-        // QR vuông: chỉ giải mã vùng vuông trung tâm, giảm nền thừa và giữ khung ngắm khớp vùng xử lý.
+        // Tài sản (QR vuông): ô vuông giữa. Thẻ OPS (mã vạch dài, dẹt): ô ngang, để cầm thẻ gần hơn, vạch to hơn.
         qrbox: function(w, h) {
-          var side = Math.floor(Math.min(w * 0.86, h * 0.72));
-          side = Math.max(120, side);
+          var bw, bh;
+          if (IS_CARD) { bw = Math.floor(w * 0.9); bh = Math.max(100, Math.floor(Math.min(h * 0.45, w * 0.5))); }
+          else { bw = bh = Math.max(120, Math.floor(Math.min(w * 0.86, h * 0.72))); }
           var f = $('frame');
-          f.style.width = side + 'px';
-          f.style.height = side + 'px';
-          f.style.setProperty('--fh', side + 'px');
-          return { width: side, height: side };
+          f.style.width = bw + 'px';
+          f.style.height = bh + 'px';
+          f.style.setProperty('--fh', bh + 'px');
+          return { width: bw, height: bh };
         },
         videoConstraints: cameraVideoConstraints(cameraId, lite) },
       onCode, function() {}
@@ -443,10 +468,10 @@
   };
 
   (function load(i) {
-    if (window.Html5Qrcode) return init();
+    if (window.Html5Qrcode) return ensureDetector().then(init);
     if (i >= LIBS.length) { msg('Không tải được bộ quét (mạng chặn).', 'bad'); return; }
     var s = document.createElement('script'); s.src = LIBS[i];
-    s.onload = function() { window.Html5Qrcode ? init() : load(i + 1); };
+    s.onload = function() { window.Html5Qrcode ? ensureDetector().then(init) : load(i + 1); };
     s.onerror = function() { load(i + 1); };
     document.head.appendChild(s);
   })(0);
